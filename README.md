@@ -47,6 +47,9 @@ Buka `http://127.0.0.1:8000/docs` untuk Swagger UI interaktif.
 | `SUPABASE_SERVICE_ROLE_KEY` | untuk fitur admin | dipakai untuk verifikasi psikolog, moderasi, upload storage, dan logout (revoke token). Endpoint yang butuh ini akan menolak dengan pesan jelas kalau kosong. |
 | `SUPABASE_JWT_SECRET` | opsional | hanya relevan untuk project lama yang masih menandatangani JWT dengan HS256. Project baru (ES256/RS256) diverifikasi otomatis lewat JWKS, tidak butuh variabel ini. |
 | `CORS_ORIGINS` | opsional | daftar origin frontend dipisah koma. **Ganti dari `*` sebelum production** — browser menolak `*` dikombinasikan dengan cookie/credential. |
+| `GEMINI_API_KEY` | untuk feedback AI | API key Google AI Studio. Kalau kosong, feedback check-in mood otomatis memakai template lokal (`source: "fallback"`). |
+| `GEMINI_MODEL` | opsional | default `gemini-2.5-flash`. |
+| `GEMINI_TIMEOUT_SECONDS` | opsional | batas tunggu panggilan Gemini, default `8` detik. |
 
 ## Struktur folder
 
@@ -68,7 +71,7 @@ supabase/
 | --- | --- | --- |
 | Auth | `/auth` | register, login, refresh, logout, me |
 | Profil & Persona | `/profiles` | lihat profil, edit profil sendiri, kelola persona anonim |
-| Mood & Journal | `/wellness` | CRUD mood entry & jurnal pribadi (privat, hanya pemilik) |
+| Mood & Journal | `/wellness` | CRUD mood entry & jurnal pribadi (privat, hanya pemilik). Feedback AI check-in mood di `/wellness/moods/{id}/feedback` |
 | Forum | `/forum` | kategori, post, jawaban, komentar, "peluk" (hug) |
 | Psikolog | `/psychologists`, `/appointments` | onboarding, verifikasi, jadwal, booking konsultasi |
 | Chat | `/chat` | percakapan & pesan user↔psikolog |
@@ -107,7 +110,15 @@ bucket sebelum upload (lihat `app/services/storage_service.py`).
 5. **Bentrok jadwal**: appointment overlap dijaga constraint
    `psychologist_appointments_no_overlap`; jadwal praktik mingguan dijaga trigger
    `trg_protect_schedule_overlap`. Keduanya dibalas `409` oleh API.
-6. Semua endpoint sudah diuji langsung ke project Supabase yang kamu konfigurasi
+6. **Feedback AI check-in mood**: feedback dibuat lewat
+   `POST /wellness/moods/{id}/feedback` (idempotent, hasil disimpan di tabel
+   `mood_feedback`). Frontend memanggilnya tepat setelah check-in berhasil, bukan
+   saat halaman dibuka, supaya panggilan Gemini maksimal satu per check-in. Kalau
+   `GEMINI_API_KEY` kosong, Gemini error, atau keluarannya memuat istilah diagnosis,
+   endpoint membalas template lokal dengan `source: "fallback"`. Mood berat
+   (`Cemas`/`Sedih` intensitas 4 sampai 5 atau catatan mengandung kata krisis)
+   memakai `mode: "care"` dan mengarahkan user ke bantuan manusia.
+7. Semua endpoint sudah diuji langsung ke project Supabase yang kamu konfigurasi
    (register → login → CRUD di tiap domain → cleanup), termasuk kasus RLS
    forbidden (403), constraint bentrok jadwal appointment (409), dan validasi input
    (422).

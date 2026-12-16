@@ -12,6 +12,12 @@ class Settings(BaseSettings):
     cors_origins: str = "*"
     admin_access_key: str | None = None
 
+    # Feedback AI setelah check-in mood (Google Gemini, REST generateContent).
+    # Tanpa API key, endpoint tetap membalas feedback dari template lokal.
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_timeout_seconds: float = 8.0
+
     # Pembayaran simulasi: komisi Jiwara (persen dari harga) + biaya layanan flat ke user.
     komisi_persen_psikolog: Decimal = Decimal("15")
     komisi_persen_event: Decimal = Decimal("10")

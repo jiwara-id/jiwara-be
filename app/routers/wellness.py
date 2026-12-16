@@ -12,8 +12,9 @@ from app.schemas.wellness import (
     MoodEntryCreate,
     MoodEntryOut,
     MoodEntryUpdate,
+    MoodFeedbackOut,
 )
-from app.services import wellness_service
+from app.services import mood_feedback_service, wellness_service
 
 router = APIRouter(prefix="/wellness", tags=["wellness"])
 
@@ -67,6 +68,22 @@ def delete_mood(
 ) -> Message:
     wellness_service.delete_mood(client, current_user.id, mood_id)
     return Message(message="Catatan mood dihapus")
+
+@router.get("/moods/{mood_id}/feedback", response_model=MoodFeedbackOut)
+def get_mood_feedback(
+    mood_id: str,
+    current_user: CurrentUser = Depends(get_current_user),
+    client: Client = Depends(get_scoped_client),
+) -> MoodFeedbackOut:
+    return mood_feedback_service.get_feedback(client, current_user.id, mood_id)
+
+@router.post("/moods/{mood_id}/feedback", response_model=MoodFeedbackOut)
+def generate_mood_feedback(
+    mood_id: str,
+    current_user: CurrentUser = Depends(get_current_user),
+    client: Client = Depends(get_scoped_client),
+) -> MoodFeedbackOut:
+    return mood_feedback_service.generate_feedback(client, current_user.id, mood_id)
 
 
 @router.get("/journals", response_model=list[JournalOut])
