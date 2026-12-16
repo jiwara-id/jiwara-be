@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from supabase import Client
 
 from app.core.security import CurrentUser, get_current_user, get_scoped_client
-from app.schemas.event import EventOut, MyRegistrationUpdate
+from app.schemas.event import EventOut, MyRegistrationUpdate, PublicEventOut
 from app.services import event_service
 
 # Event dibuat & dikelola admin (lihat /admin/events). Pengguna melihat dan mendaftar.
@@ -18,6 +18,16 @@ def list_events(
     client: Client = Depends(get_scoped_client),
 ) -> list[EventOut]:
     return event_service.list_events(client, current_user.id, upcoming_only, limit, offset)
+
+
+@router.get("/public", response_model=list[PublicEventOut])
+def list_public_events(
+    response: Response,
+    limit: int = Query(default=3, ge=1, le=6),
+) -> list[PublicEventOut]:
+    """Event mendatang untuk halaman publik. Tanpa login dan tanpa data pribadi."""
+    response.headers["Cache-Control"] = "public, max-age=60"
+    return event_service.list_public_events(limit)
 
 
 @router.get("/me/registrations", response_model=list[EventOut])

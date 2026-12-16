@@ -85,6 +85,29 @@ class EventOut(BaseModel):
     updated_at: datetime
 
 
+class PublicEventOut(BaseModel):
+    """Event untuk halaman publik (landing) tanpa data pribadi.
+
+    Tidak memuat `link_meeting` maupun status pendaftaran user karena
+    pengunjung belum tentu punya akun.
+    """
+
+    id_event: str
+    judul: str
+    deskripsi: str | None = None
+    gambar_url: str | None = None
+    tanggal_mulai: datetime
+    tanggal_selesai: datetime
+    lokasi: str | None = None
+    type: SessionType
+    harga: Decimal
+    kapasitas: int | None = None
+    sisa_kursi: int | None = None
+    pendaftaran_dibuka: bool = False
+    penyelenggara: OrganizerInfo | None = None
+    status: EventStatus
+
+
 class ParticipantUpdate(BaseModel):
     status: ParticipantStatus
 

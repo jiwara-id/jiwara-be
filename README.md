@@ -75,7 +75,7 @@ supabase/
 | Forum | `/forum` | kategori, post, jawaban, komentar, "peluk" (hug) |
 | Psikolog | `/psychologists`, `/appointments` | onboarding, verifikasi, jadwal, booking konsultasi |
 | Chat | `/chat` | percakapan & pesan user↔psikolog |
-| Event | `/events` | daftar event, pendaftaran peserta |
+| Event | `/events` | daftar event, pendaftaran peserta. `/events/public` menampilkan event mendatang untuk landing page tanpa login |
 | Pengajuan event | `/event-proposals` | draft, submit, cancel proposal event |
 | Admin | `/admin` | verifikasi psikolog, review proposal event, kelola event, pembayaran |
 | Pembayaran (simulasi) | `/payments` | Rincian biaya, buat tagihan, simulasi lunas, batalkan |
