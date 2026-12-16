@@ -29,6 +29,16 @@ class MoodEntryOut(BaseModel):
     created_at: datetime
 
 
+class MoodFeedbackOut(BaseModel):
+    id_mood_entry: str
+    ringkasan: str
+    saran: str
+    pertanyaan_refleksi: str | None = None
+    mode: Literal["normal", "care"] = "normal"
+    source: Literal["ai", "fallback"] = "ai"
+    model: str | None = None
+    created_at: datetime
+
 class JournalCreate(BaseModel):
     judul: str = Field(min_length=1, max_length=150)
     isi: str = Field(min_length=1, max_length=10000)

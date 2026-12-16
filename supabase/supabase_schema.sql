@@ -71,6 +71,27 @@ create table public.mood_entries (
 comment on table public.mood_entries is 'Catatan mood harian user (data pribadi, tidak dibagikan)';
 
 -- =====================================================================
+-- 3b. MOOD_FEEDBACK
+-- =====================================================================
+-- Feedback AI untuk satu check-in mood. Disimpan supaya panggilan ke
+-- Gemini tidak berulang tiap halaman dibuka.
+create table public.mood_feedback (
+    id_mood_entry       uuid primary key
+                          references public.mood_entries (id_mood_entry) on delete cascade,
+    ringkasan           text not null,
+    saran               text not null,
+    pertanyaan_refleksi text,
+    mode                varchar(10) not null default 'normal'
+                          check (mode in ('normal', 'care')),
+    source              varchar(20) not null default 'ai'
+                          check (source in ('ai', 'fallback')),
+    model               varchar(60),
+    created_at          timestamptz not null default now()
+);
+
+comment on table public.mood_feedback is 'Feedback AI untuk satu check-in mood (privat, hanya pemilik mood entry)';
+
+-- =====================================================================
 -- 4. JOURNALS
 -- =====================================================================
 create table public.journals (
@@ -462,6 +483,8 @@ create index idx_personas_id_user on public.personas (id_user);
 create index idx_mood_entries_id_user on public.mood_entries (id_user);
 create index idx_mood_entries_created_at on public.mood_entries (created_at);
 
+create index idx_mood_feedback_created_at on public.mood_feedback (created_at);
+
 create index idx_journals_id_user on public.journals (id_user);
 
 create index idx_categories_is_active on public.categories (is_active);
@@ -712,6 +735,7 @@ $$;
 alter table public.profiles enable row level security;
 alter table public.personas enable row level security;
 alter table public.mood_entries enable row level security;
+alter table public.mood_feedback enable row level security;
 alter table public.journals enable row level security;
 alter table public.categories enable row level security;
 alter table public.posts enable row level security;
@@ -775,6 +799,33 @@ create policy "mood_entries_all_own"
     to authenticated
     using (auth.uid() = id_user)
     with check (auth.uid() = id_user);
+
+-- ---------------------------------------------------------------------
+-- MOOD_FEEDBACK (privat, hanya pemilik mood entry; tanpa update/delete)
+-- ---------------------------------------------------------------------
+create policy "mood_feedback_select_own"
+    on public.mood_feedback for select
+    to authenticated
+    using (
+        exists (
+            select 1
+            from public.mood_entries e
+            where e.id_mood_entry = mood_feedback.id_mood_entry
+              and e.id_user = auth.uid()
+        )
+    );
+
+create policy "mood_feedback_insert_own"
+    on public.mood_feedback for insert
+    to authenticated
+    with check (
+        exists (
+            select 1
+            from public.mood_entries e
+            where e.id_mood_entry = mood_feedback.id_mood_entry
+              and e.id_user = auth.uid()
+        )
+    );
 
 -- ---------------------------------------------------------------------
 -- JOURNALS (privat, hanya pemilik)
