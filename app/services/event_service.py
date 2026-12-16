@@ -89,6 +89,71 @@ def list_events(client: Client, user_id: str, upcoming_only: bool, limit: int, o
     return _enrich_for_user(client, user_id, run(query.range(offset, offset + limit - 1)).data)
 
 
+# Batas potongan deskripsi untuk kartu landing, supaya payload tetap kecil.
+PUBLIC_DESCRIPTION_CHARS = 280
+
+PUBLIC_EVENT_COLUMNS = (
+    "id_event,judul,deskripsi,gambar_url,tanggal_mulai,tanggal_selesai,"
+    "lokasi,type,harga,kapasitas,batas_pendaftaran,status,"
+    "penyelenggara,penyelenggara_info"
+)
+
+
+def list_public_events(limit: int) -> list[dict]:
+    """Event PUBLISHED mendatang untuk halaman publik (tanpa login).
+
+    Memakai service client karena RLS events hanya untuk user terautentikasi.
+    Hanya kolom aman yang diambil: link_meeting dan identitas peserta tidak
+    pernah ikut.
+    """
+    rows = run(
+        get_service_client()
+        .table("events")
+        .select(PUBLIC_EVENT_COLUMNS)
+        .eq("status", "PUBLISHED")
+        .gte("tanggal_selesai", _now().isoformat())
+        .order("tanggal_mulai")
+        .limit(limit)
+    ).data
+
+    counts = _participant_counts([r["id_event"] for r in rows])
+    now = _now()
+    events: list[dict] = []
+    for row in rows:
+        jumlah = counts.get(row["id_event"], 0)
+        sisa = None if row["kapasitas"] is None else max(0, row["kapasitas"] - jumlah)
+        deskripsi = (row.get("deskripsi") or "").strip()
+        if len(deskripsi) > PUBLIC_DESCRIPTION_CHARS:
+            deskripsi = deskripsi[:PUBLIC_DESCRIPTION_CHARS].rstrip() + "…"
+        nama = row.get("penyelenggara")
+        events.append(
+            {
+                "id_event": row["id_event"],
+                "judul": row["judul"],
+                "deskripsi": deskripsi or None,
+                "gambar_url": row.get("gambar_url"),
+                "tanggal_mulai": row["tanggal_mulai"],
+                "tanggal_selesai": row["tanggal_selesai"],
+                "lokasi": row.get("lokasi"),
+                "type": row["type"],
+                "harga": row["harga"],
+                "kapasitas": row["kapasitas"],
+                "sisa_kursi": sisa,
+                "pendaftaran_dibuka": (
+                    now < _registration_deadline(row)
+                    and (sisa is None or sisa > 0)
+                ),
+                "penyelenggara": (
+                    {"nama": nama, "keterangan": row.get("penyelenggara_info")}
+                    if nama
+                    else None
+                ),
+                "status": row["status"],
+            }
+        )
+    return events
+
+
 def _get_event_row(client: Client, event_id: str) -> dict:
     result = run(client.table("events").select("*").eq("id_event", event_id).maybe_single())
     if not result.data:
