@@ -111,3 +111,12 @@ def mark_conversation_read(client: Client, user_id: str, conversation_id: str) -
         .neq("id_sender", user_id)
         .eq("is_read", False)
     )
+    # Notifikasi chat untuk percakapan ini ikut dianggap dibaca.
+    run(
+        client.table("notifications")
+        .update({"is_read": True})
+        .eq("id_user", user_id)
+        .eq("type", "CHAT_MESSAGE")
+        .eq("reference_id", conversation_id)
+        .eq("is_read", False)
+    )

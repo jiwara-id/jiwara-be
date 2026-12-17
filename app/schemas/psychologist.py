@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.schemas.session_note import SessionNoteOut
+
 VerificationStatus = Literal["DRAFT", "PENDING", "VERIFIED", "REJECTED"]
 AppointmentStatus = Literal["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"]
 SessionType = Literal["ONLINE", "OFFLINE"]
@@ -182,6 +184,8 @@ class AppointmentOut(BaseModel):
     # True bila sesi berbayar dan belum lunas (psikolog belum bisa konfirmasi).
     perlu_bayar: bool = False
     pembayaran: AppointmentPaymentInfo | None = None
+    # Hanya terisi untuk psikolog pemilik sesi; RLS membuatnya null untuk klien.
+    catatan_sesi: SessionNoteOut | None = None
     created_at: datetime
     updated_at: datetime
 
