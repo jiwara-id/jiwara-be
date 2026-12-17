@@ -3,6 +3,7 @@ from supabase import Client
 from app.core.config import get_settings
 from app.core.errors import not_found, run
 from app.core.supabase_client import get_service_client
+from app.services import persona_names
 
 
 def get_profile(client: Client, user_id: str) -> dict:
@@ -65,7 +66,12 @@ def get_own_persona(client: Client, user_id: str) -> dict:
 
 
 def create_persona(client: Client, user_id: str, payload: dict) -> dict:
-    body = {**payload, "id_user": user_id}
+    # Nama komunitas wajib samaran: hanya hasil generator, bukan tulisan user.
+    body = {
+        **payload,
+        "nama_persona": persona_names.ensure_valid(payload.get("nama_persona")),
+        "id_user": user_id,
+    }
     result = run(client.table("personas").insert(body).select("*"))
     return result.data[0]
 
@@ -73,6 +79,8 @@ def create_persona(client: Client, user_id: str, payload: dict) -> dict:
 def update_persona(client: Client, user_id: str, payload: dict) -> dict:
     if not payload:
         return get_own_persona(client, user_id)
+    if "nama_persona" in payload:
+        payload = {**payload, "nama_persona": persona_names.ensure_valid(payload["nama_persona"])}
     result = run(
         client.table("personas").update(payload).eq("id_user", user_id).select("*")
     )

@@ -50,6 +50,7 @@ Buka `http://127.0.0.1:8000/docs` untuk Swagger UI interaktif.
 | `GEMINI_API_KEY` | untuk feedback AI | API key Google AI Studio. Kalau kosong, feedback check-in mood otomatis memakai template lokal (`source: "fallback"`). |
 | `GEMINI_MODEL` | opsional | default `gemini-2.5-flash`. |
 | `GEMINI_TIMEOUT_SECONDS` | opsional | batas tunggu panggilan Gemini, default `8` detik. |
+| `PAYMENTS_SIMULATION_ENABLED` | opsional | default `true`. Set `false` saat payment gateway nyata dipasang supaya user tidak bisa menandai tagihannya sendiri lunas lewat `POST /payments/{id}/simulate-paid`. |
 
 ## Struktur folder
 
@@ -91,7 +92,13 @@ Detail lengkap tiap endpoint (request/response, status code) ada di Swagger `/do
 Endpoint upload mengasumsikan bucket berikut sudah dibuat di **Storage** dashboard
 Supabase (nama harus persis sama): `avatars`, `personas`, `events`,
 `verification-docs`, `chat-attachments`. Backend memvalidasi tipe file & ukuran per
-bucket sebelum upload (lihat `app/services/storage_service.py`).
+bucket sebelum upload (lihat `app/services/storage_service.py`). Router berhenti
+membaca stream begitu ukuran melewati batas, dan ekstensi file ditentukan dari
+`content_type` yang lolos validasi, bukan dari nama file kiriman user.
+
+Batas body request Vercel sekitar 4,5 MB, jadi bucket berukuran lebih besar
+(`verification-docs` 10 MB, `chat-attachments` 15 MB) akan ditolak platform sebelum
+sampai ke backend kalau di-deploy di Vercel.
 
 ## Catatan penting / rekomendasi
 
@@ -122,3 +129,15 @@ bucket sebelum upload (lihat `app/services/storage_service.py`).
    (register → login → CRUD di tiap domain → cleanup), termasuk kasus RLS
    forbidden (403), constraint bentrok jadwal appointment (409), dan validasi input
    (422).
+8. **Rate limit**: `/auth/register` (5/jam), `/auth/login` (10/5 menit),
+   `/auth/refresh` (60/menit), `/admin/check` (5/menit), seluruh `/admin/*`
+   (120/menit), feedback mood (6/10 menit), upload (30/jam), dan pembuatan tagihan
+   (20/10 menit) dibatasi per IP di `app/core/ratelimit.py`. Hitungan disimpan di
+   memori proses, jadi batasnya berlaku per instance, bukan kuota global: di Vercel
+   serverless beberapa instance bisa melayani permintaan sekaligus. Untuk kuota
+   global, ganti penyimpanan ke Redis atau tabel di database.
+9. **Nama persona komunitas**: wajib samaran, hanya boleh hasil generator
+   `<frasa> #<dua digit>`. Backend menolak nama lain dengan `400` di
+   `POST`/`PATCH /profiles/me/persona` (lihat `app/services/persona_names.py`).
+   Daftar frasa di sana harus sama dengan `PERSONA_WORDS` di
+   `jiwara-fe/src/service/forumService.js`; kalau diubah, ubah keduanya.
