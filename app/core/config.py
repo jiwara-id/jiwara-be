@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     komisi_persen_event: Decimal = Decimal("10")
     biaya_layanan: Decimal = Decimal("2500")
     batas_bayar_menit: int = 30
+    # Simulasi pembayaran (tanpa gateway). Set PAYMENTS_SIMULATION_ENABLED=false
+    # begitu payment gateway nyata dipasang, supaya user tidak bisa melunasi sendiri.
+    payments_simulation_enabled: bool = True
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
