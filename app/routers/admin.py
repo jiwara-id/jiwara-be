@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from supabase import Client
 
+from app.core.ratelimit import limit as rate_limit
 from app.core.security import require_admin_key
 from app.schemas.common import Message
 from app.schemas.event import EventCreate, EventOut, EventParticipantOut, EventUpdate, ParticipantUpdate
@@ -33,10 +34,19 @@ DEFAULT_CATEGORIES = [
 
 # Panel admin tanpa akun: semua endpoint di sini dijaga header X-Admin-Key
 # (lihat ADMIN_ACCESS_KEY di .env) dan memakai service role client.
-router = APIRouter(prefix="/admin", tags=["admin"])
+# Rate limit menahan tebak-tebakan kode akses dan spam aksi admin.
+router = APIRouter(
+    prefix="/admin",
+    tags=["admin"],
+    dependencies=[Depends(rate_limit("admin:panel", 120, 60))],
+)
 
 
-@router.get("/check", response_model=Message)
+@router.get(
+    "/check",
+    response_model=Message,
+    dependencies=[Depends(rate_limit("admin:check", 5, 60))],
+)
 def check_access(_: Client = Depends(require_admin_key)) -> Message:
     return Message(message="Kode akses valid")
 

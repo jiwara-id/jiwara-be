@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Query, status
 from supabase import Client
 
+from app.core.ratelimit import limit as rate_limit
 from app.core.security import CurrentUser, get_current_user, get_scoped_client
 from app.schemas.payment import PaymentCreate, PaymentOut, PaymentQuote, PaymentQuoteRequest
 from app.services import payment_service
@@ -21,7 +22,12 @@ def quote_payment(
     )
 
 
-@router.post("", response_model=PaymentOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=PaymentOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("payments:create", 20, 600))],
+)
 def create_payment(
     payload: PaymentCreate,
     current_user: CurrentUser = Depends(get_current_user),
@@ -52,7 +58,11 @@ def get_payment(
     return payment_service.get_payment(client, current_user.id, payment_id)
 
 
-@router.post("/{payment_id}/simulate-paid", response_model=PaymentOut)
+@router.post(
+    "/{payment_id}/simulate-paid",
+    response_model=PaymentOut,
+    dependencies=[Depends(rate_limit("payments:simulate", 10, 60))],
+)
 def simulate_paid(
     payment_id: str,
     current_user: CurrentUser = Depends(get_current_user),

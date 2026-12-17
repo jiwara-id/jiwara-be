@@ -3,6 +3,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query, status
 from supabase import Client
 
+from app.core.ratelimit import limit as rate_limit
 from app.core.security import CurrentUser, get_current_user, get_scoped_client
 from app.schemas.common import Message
 from app.schemas.wellness import (
@@ -77,7 +78,12 @@ def get_mood_feedback(
 ) -> MoodFeedbackOut:
     return mood_feedback_service.get_feedback(client, current_user.id, mood_id)
 
-@router.post("/moods/{mood_id}/feedback", response_model=MoodFeedbackOut)
+@router.post(
+    "/moods/{mood_id}/feedback",
+    response_model=MoodFeedbackOut,
+    # Tiap panggilan bisa memicu request ke Gemini; batasi supaya biaya terkendali.
+    dependencies=[Depends(rate_limit("wellness:feedback", 6, 600))],
+)
 def generate_mood_feedback(
     mood_id: str,
     current_user: CurrentUser = Depends(get_current_user),

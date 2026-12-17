@@ -235,6 +235,8 @@ def get_payment(client: Client, user_id: str, payment_id: str) -> dict:
 
 def simulate_paid(client: Client, user_id: str, payment_id: str) -> dict:
     """Pengganti webhook gateway: tandai lunas (dan daftarkan peserta event)."""
+    if not get_settings().payments_simulation_enabled:
+        raise forbidden("Simulasi pembayaran sudah dinonaktifkan")
     expire_stale_payments()
     row = _get_own(client, user_id, payment_id)
     if row["status"] == "EXPIRED":

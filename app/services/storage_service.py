@@ -22,17 +22,48 @@ _BUCKET_RULES: dict[str, dict] = {
     },
 }
 
+# Ekstensi ditentukan dari content_type yang sudah lolos validasi, bukan dari nama
+# file kiriman user (nama file bisa dipakai menyusun path).
+_EXTENSION_BY_CONTENT_TYPE: dict[str, str] = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+    "application/pdf": "pdf",
+    "audio/mpeg": "mp3",
+    "audio/wav": "wav",
+    "audio/webm": "webm",
+}
 
-def upload_file(bucket: str, user_id: str, filename: str, content: bytes, content_type: str) -> str:
+
+def _check_rules() -> None:
+    for bucket, rules in _BUCKET_RULES.items():
+        missing = rules["content_types"] - _EXTENSION_BY_CONTENT_TYPE.keys()
+        if missing:
+            raise RuntimeError(f"Bucket '{bucket}' tanpa pemetaan ekstensi: {sorted(missing)}")
+
+
+_check_rules()
+
+
+def bucket_rules(bucket: str) -> dict:
     rules = _BUCKET_RULES.get(bucket)
     if rules is None:
         raise bad_request(f"Bucket '{bucket}' tidak dikenal. Pilihan: {', '.join(_BUCKET_RULES)}")
+    return rules
+
+
+def too_large(max_bytes: int) -> HTTPException:
+    return bad_request(f"Ukuran file melebihi batas {max_bytes} bytes")
+
+
+def upload_file(bucket: str, user_id: str, content: bytes, content_type: str) -> str:
+    rules = bucket_rules(bucket)
     if content_type not in rules["content_types"]:
         raise bad_request(f"Tipe file '{content_type}' tidak didukung untuk bucket '{bucket}'")
     if len(content) > rules["max_bytes"]:
-        raise bad_request(f"Ukuran file melebihi batas {rules['max_bytes']} bytes")
+        raise too_large(rules["max_bytes"])
 
-    extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else "bin"
+    extension = _EXTENSION_BY_CONTENT_TYPE[content_type]
     path = f"{user_id}/{uuid.uuid4().hex}.{extension}"
 
     try:
