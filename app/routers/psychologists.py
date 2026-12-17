@@ -19,7 +19,8 @@ from app.schemas.psychologist import (
     ScheduleOut,
     ScheduleUpdate,
 )
-from app.services import psychologist_service
+from app.schemas.session_note import SessionNoteIn, SessionNoteOut
+from app.services import psychologist_service, session_note_service
 
 router = APIRouter(tags=["psychologists"])
 
@@ -196,3 +197,15 @@ def update_appointment(
 ) -> AppointmentOut:
     body = payload.model_dump(mode="json", exclude_unset=True)
     return psychologist_service.update_appointment(client, current_user.id, appointment_id, body)
+
+
+@router.put("/appointments/{appointment_id}/session-note", response_model=SessionNoteOut)
+def upsert_session_note(
+    appointment_id: str,
+    payload: SessionNoteIn,
+    current_user: CurrentUser = Depends(get_current_user),
+    client: Client = Depends(get_scoped_client),
+) -> SessionNoteOut:
+    return session_note_service.upsert_note(
+        client, current_user.id, appointment_id, payload.catatan
+    )

@@ -361,6 +361,20 @@ def _with_payment(row: dict) -> dict:
     return row
 
 
+def _with_session_notes(client: Client, rows: list[dict]) -> list[dict]:
+    """Tempel catatan sesi privat. RLS mengembalikan kosong untuk klien."""
+    if not rows:
+        return rows
+    ids = [row["id_appointment"] for row in rows]
+    notes = run(
+        client.table("session_notes").select("*").in_("id_appointment", ids)
+    ).data or []
+    by_appointment = {note["id_appointment"]: note for note in notes}
+    for row in rows:
+        row["catatan_sesi"] = by_appointment.get(row["id_appointment"])
+    return rows
+
+
 def _get_appointment_row(client: Client, appointment_id: str) -> dict:
     result = run(
         client.table("psychologist_appointments")
@@ -370,7 +384,8 @@ def _get_appointment_row(client: Client, appointment_id: str) -> dict:
     )
     if not result.data:
         raise not_found("Janji temu tidak ditemukan")
-    return _with_payment(result.data)
+    row = _with_payment(result.data)
+    return _with_session_notes(client, [row])[0]
 
 
 def list_appointments_for_user(client: Client, limit: int, offset: int) -> list[dict]:
@@ -383,7 +398,7 @@ def list_appointments_for_user(client: Client, limit: int, offset: int) -> list[
         .order("tanggal_mulai", desc=True)
         .range(offset, offset + limit - 1)
     )
-    return [_with_payment(row) for row in result.data]
+    return _with_session_notes(client, [_with_payment(row) for row in result.data])
 
 
 def get_appointment(client: Client, appointment_id: str) -> dict:
