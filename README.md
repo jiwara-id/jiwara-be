@@ -1,143 +1,190 @@
-# Jiwara — Backend
+# Jiwara Backend
 
-API FastAPI untuk aplikasi kesehatan mental **Jiwara** (forum anonim, mood tracker,
-journal pribadi, konsultasi psikolog, event, dan moderasi). Database & auth dipakai
-langsung dari **Supabase** (Postgres + Auth + Storage); backend ini adalah satu-satunya
-pintu masuk API — frontend tidak perlu memanggil Supabase secara langsung.
+API FastAPI untuk Jiwara, ruang kesehatan mental dengan forum anonim, pelacak mood dan jurnal pribadi, konsultasi psikolog terverifikasi, serta event komunitas.
 
-## Arsitektur singkat
+Produksi: `https://jiwara-be.vercel.app`
+Dokumentasi API: `https://jiwara-be.vercel.app/docs`
 
-- **Auth**: Supabase Auth (email/password). Backend meneruskan sign up/login/refresh
-  ke Supabase lalu mengembalikan access & refresh token ke client.
-- **Otorisasi**: setiap request yang butuh login membawa `Authorization: Bearer <access_token>`.
-  Token diverifikasi lokal (JWKS untuk project baru yang pakai ES256/RS256, atau
-  `SUPABASE_JWT_SECRET` untuk project lama yang masih HS256) tanpa panggil Auth API
-  tiap request — kalau verifikasi lokal gagal karena sebab apa pun, backend otomatis
-  fallback ke `auth.get_user()` (lebih lambat tapi selalu benar).
-- **Query ke database**: setiap request memakai *client Supabase yang di-scope ke JWT
-  user* (`postgrest.auth(token)`), jadi semua aturan akses **ditegakkan oleh Row Level
-  Security (RLS) di Postgres**, bukan dihitung ulang di Python. Endpoint di backend ini
-  pada dasarnya validasi input + orkestrasi, sementara "siapa boleh apa" mengikuti
-  kebijakan di [`supabase/supabase_schema.sql`](supabase/supabase_schema.sql).
-- **Operasi admin/bypass-RLS** (verifikasi psikolog, moderasi paksa, upload file) pakai
-  `service_role` key lewat client terpisah.
-- **Chat**: realtime dipegang oleh **Supabase Realtime** langsung dari frontend
-  (subscribe ke tabel `messages`); backend hanya menyediakan REST untuk kirim/lihat
-  pesan dan menandai sudah dibaca.
+## Apa yang ada di sini
+
+Backend ini menjadi satu-satunya pintu masuk data untuk aplikasi Jiwara. Frontend tidak memanggil Supabase secara langsung untuk operasi aplikasi, hanya untuk sesi login dan Google OAuth.
+
+Fitur yang ditangani:
+
+- Registrasi dan login email, refresh token, logout, profil pengguna.
+- Persona anonim untuk komunitas. Nama persona hanya boleh hasil generator, bukan ketikan pengguna.
+- Check-in mood dan jurnal pribadi, dengan feedback AI opsional setelah check-in.
+- Forum: kategori, post, jawaban, komentar, dan reaksi peluk.
+- Onboarding psikolog, verifikasi admin, jadwal praktik, dan booking sesi.
+- Chat pengguna dengan psikolog, termasuk penanda pesan dibaca.
+- Catatan sesi psikolog yang privat. Hanya psikolog pemilik janji temu yang bisa membaca.
+- Event, pendaftaran peserta, dan pengajuan event dari pengguna.
+- Pembayaran simulasi untuk sesi dan event.
+- Notifikasi dalam aplikasi yang dibuat otomatis oleh trigger database.
+- Moderasi laporan konten dan pengguna oleh admin.
+- Daftar kontak darurat yang bisa dibuka tanpa login.
+
+## Stack
+
+- FastAPI dan Pydantic v2
+- supabase-py untuk query, auth, dan storage
+- Postgres, Auth, dan Storage dari Supabase
+- PyJWT untuk verifikasi token
+- Deploy di Vercel
+
+## Arsitektur
+
+**Auth.** Supabase Auth menangani email dan password. Backend meneruskan register, login, dan refresh, lalu mengembalikan access token dan refresh token ke client. Setiap request yang butuh login membawa `Authorization: Bearer <access_token>`.
+
+**Verifikasi token.** Token diverifikasi secara lokal memakai JWKS untuk project dengan algoritma ES256 atau RS256, atau `SUPABASE_JWT_SECRET` untuk project lama dengan HS256. Kalau verifikasi lokal gagal, backend jatuh ke `auth.get_user()` sebagai jalur lambat yang selalu benar, sehingga tidak ada request yang lolos tanpa identitas valid.
+
+**Otorisasi.** Setiap request memakai client Supabase yang di-scope ke JWT pengguna. Aturan akses ditegakkan Row Level Security di Postgres, bukan dihitung ulang di Python. Endpoint hanya melakukan validasi input dan orkestrasi. Sumber kebijakan ada di [`supabase/supabase_schema.sql`](supabase/supabase_schema.sql).
+
+**Operasi admin.** Verifikasi psikolog, review pengajuan event, moderasi paksa, dan upload file memakai `service_role` lewat client terpisah. Endpoint yang membutuhkannya akan menolak dengan pesan jelas kalau variabel tersebut kosong.
+
+**Chat.** Frontend mengambil daftar percakapan dan pesan secara berkala lewat REST, dengan jeda 15 detik untuk daftar dan 5 detik untuk isi percakapan. Backend menyediakan kirim pesan, riwayat, dan penanda pesan sudah dibaca.
+
+**Notifikasi.** Notifikasi dibuat oleh trigger `SECURITY DEFINER` di database, bukan oleh kode aplikasi. Ini menjaga notifikasi tetap muncul walau perubahan status dilakukan dari jalur mana pun, termasuk admin. Notifikasi chat digabung per percakapan: satu baris belum dibaca per pasangan pengirim dan penerima, bukan satu baris per pesan.
 
 ## Menjalankan secara lokal
+
+macOS atau Linux:
 
 ```bash
 cd jiwara-be
 python -m venv .venv
-.venv\Scripts\activate        # Windows
+source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env          # lalu isi nilai di .env (lihat bawah)
+cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
-Buka `http://127.0.0.1:8000/docs` untuk Swagger UI interaktif.
+Windows:
 
-### Isi `.env`
+```bash
+cd jiwara-be
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env
+uvicorn app.main:app --reload
+```
 
-| Variabel | Wajib? | Keterangan |
+Setelah berjalan, Swagger ada di `http://127.0.0.1:8000/docs` dan health check di `http://127.0.0.1:8000/health`.
+
+Menjalankan test:
+
+```bash
+.venv/bin/python -m pytest
+```
+
+## Variabel environment
+
+| Variabel | Wajib | Keterangan |
 | --- | --- | --- |
-| `SUPABASE_URL` | ya | URL project (Project Settings → API) |
-| `SUPABASE_ANON_KEY` | ya | anon/publishable key |
-| `SUPABASE_SERVICE_ROLE_KEY` | untuk fitur admin | dipakai untuk verifikasi psikolog, moderasi, upload storage, dan logout (revoke token). Endpoint yang butuh ini akan menolak dengan pesan jelas kalau kosong. |
-| `SUPABASE_JWT_SECRET` | opsional | hanya relevan untuk project lama yang masih menandatangani JWT dengan HS256. Project baru (ES256/RS256) diverifikasi otomatis lewat JWKS, tidak butuh variabel ini. |
-| `CORS_ORIGINS` | opsional | daftar origin frontend dipisah koma. **Ganti dari `*` sebelum production** — browser menolak `*` dikombinasikan dengan cookie/credential. |
-| `GEMINI_API_KEY` | untuk feedback AI | API key Google AI Studio. Kalau kosong, feedback check-in mood otomatis memakai template lokal (`source: "fallback"`). |
-| `GEMINI_MODEL` | opsional | default `gemini-2.5-flash`. |
-| `GEMINI_TIMEOUT_SECONDS` | opsional | batas tunggu panggilan Gemini, default `8` detik. |
-| `PAYMENTS_SIMULATION_ENABLED` | opsional | default `true`. Set `false` saat payment gateway nyata dipasang supaya user tidak bisa menandai tagihannya sendiri lunas lewat `POST /payments/{id}/simulate-paid`. |
+| `SUPABASE_URL` | ya | URL project Supabase |
+| `SUPABASE_ANON_KEY` | ya | anon atau publishable key |
+| `SUPABASE_SERVICE_ROLE_KEY` | untuk fitur admin | verifikasi psikolog, moderasi, upload storage, dan logout |
+| `SUPABASE_JWT_SECRET` | opsional | hanya untuk project lama dengan HS256 |
+| `CORS_ORIGINS` | opsional | daftar origin frontend dipisah koma. Ganti dari `*` sebelum produksi |
+| `ADMIN_ACCESS_KEY` | untuk panel admin | kunci akses endpoint `/admin/check` |
+| `GEMINI_API_KEY` | opsional | kalau kosong, feedback mood memakai template lokal |
+| `GEMINI_MODEL` | opsional | default `gemini-2.5-flash` |
+| `GEMINI_TIMEOUT_SECONDS` | opsional | default `8` detik |
+| `KOMISI_PERSEN_PSIKOLOG` | opsional | persentase komisi sesi, default `15` |
+| `KOMISI_PERSEN_EVENT` | opsional | persentase komisi event, default `10` |
+| `BIAYA_LAYANAN` | opsional | biaya layanan per transaksi, default `2500` |
+| `BATAS_BAYAR_MENIT` | opsional | masa berlaku tagihan, default `30` menit |
+| `PAYMENTS_SIMULATION_ENABLED` | opsional | default `true`. Set `false` kalau payment gateway nyata sudah dipasang |
 
 ## Struktur folder
 
 ```
 app/
-  core/        konfigurasi, koneksi Supabase, auth/JWT, mapping error
-  schemas/     model request/response (Pydantic) per domain
-  services/    logika akses data (bungkus supabase-py + penanganan error)
+  core/        konfigurasi, koneksi Supabase, auth dan JWT, mapping error, rate limit
+  schemas/     model request dan response per domain
+  services/    akses data, validasi domain, penanganan error
   routers/     endpoint FastAPI, satu file per domain
-  main.py      perakitan FastAPI app
+  main.py      perakitan aplikasi
 supabase/
-  supabase_schema.sql   skema database untuk instalasi baru
+  supabase_schema.sql   skema lengkap untuk instalasi baru
   migrations/           migration incremental untuk database yang sudah berjalan
+tests/                  test untuk batas keamanan, persona, dan catatan sesi
 ```
 
 ## Peta endpoint
 
-| Domain | Prefix | Contoh |
+| Domain | Prefix | Isi |
 | --- | --- | --- |
 | Auth | `/auth` | register, login, refresh, logout, me |
-| Profil & Persona | `/profiles` | lihat profil, edit profil sendiri, kelola persona anonim |
-| Mood & Journal | `/wellness` | CRUD mood entry & jurnal pribadi (privat, hanya pemilik). Feedback AI check-in mood di `/wellness/moods/{id}/feedback` |
-| Forum | `/forum` | kategori, post, jawaban, komentar, "peluk" (hug) |
-| Psikolog | `/psychologists`, `/appointments` | onboarding, verifikasi, jadwal, booking konsultasi |
-| Chat | `/chat` | percakapan & pesan user↔psikolog |
-| Event | `/events` | daftar event, pendaftaran peserta. `/events/public` menampilkan event mendatang untuk landing page tanpa login |
-| Pengajuan event | `/event-proposals` | draft, submit, cancel proposal event |
-| Admin | `/admin` | verifikasi psikolog, review proposal event, kelola event, pembayaran |
-| Pembayaran (simulasi) | `/payments` | Rincian biaya, buat tagihan, simulasi lunas, batalkan |
-| Notifikasi | `/notifications` | daftar notifikasi, tandai dibaca |
-| Laporan | `/reports` | lapor konten/user, moderasi oleh admin |
-| Kontak darurat | `/emergency-contacts` | daftar hotline krisis (publik, tanpa login) |
-| File | `/storage/upload/{bucket}` | upload avatar/foto persona/gambar event/dokumen verifikasi/lampiran chat |
+| Profil dan persona | `/profiles` | profil sendiri, persona anonim |
+| Mood dan jurnal | `/wellness` | mood entry, jurnal, feedback AI check-in |
+| Forum | `/forum` | kategori, post, jawaban, komentar, peluk |
+| Psikolog | `/psychologists` | direktori, onboarding, jadwal, verifikasi |
+| Janji temu | `/appointments` | booking, daftar, ubah status, catatan sesi |
+| Chat | `/chat` | percakapan dan pesan |
+| Event | `/events` | daftar event, pendaftaran, event publik untuk landing page |
+| Pengajuan event | `/event-proposals` | draft, submit, cancel |
+| Admin | `/admin` | verifikasi psikolog, pengajuan event, event, pembayaran, laporan |
+| Pembayaran | `/payments` | tagihan, simulasi lunas, pembatalan |
+| Notifikasi | `/notifications` | daftar, tandai dibaca |
+| Laporan | `/reports` | lapor konten atau pengguna, moderasi admin |
+| Kontak darurat | `/emergency-contacts` | hotline krisis, bisa diakses tanpa login |
+| File | `/storage/upload/{bucket}` | avatar, foto persona, gambar event, dokumen verifikasi, lampiran chat |
 
-Detail lengkap tiap endpoint (request/response, status code) ada di Swagger `/docs`.
+Detail request, response, dan status code ada di Swagger.
 
-### Bucket Supabase Storage yang perlu dibuat
+Bucket Supabase Storage yang perlu dibuat dengan nama persis, semuanya publik:
 
-Endpoint upload mengasumsikan bucket berikut sudah dibuat di **Storage** dashboard
-Supabase (nama harus persis sama): `avatars`, `personas`, `events`,
-`verification-docs`, `chat-attachments`. Backend memvalidasi tipe file & ukuran per
-bucket sebelum upload (lihat `app/services/storage_service.py`). Router berhenti
-membaca stream begitu ukuran melewati batas, dan ekstensi file ditentukan dari
-`content_type` yang lolos validasi, bukan dari nama file kiriman user.
+| Bucket | Batas | Tipe file |
+| --- | --- | --- |
+| `avatars` | 2 MB | png, jpeg, webp |
+| `profile-images` | 5 MB | png, jpeg, webp |
+| `personas` | 2 MB | png, jpeg, webp |
+| `events` | 5 MB | png, jpeg, webp |
+| `verification-docs` | 10 MB | pdf, png, jpeg |
+| `chat-attachments` | 15 MB | png, jpeg, webp, mp3, wav, webm |
 
-Batas body request Vercel sekitar 4,5 MB, jadi bucket berukuran lebih besar
-(`verification-docs` 10 MB, `chat-attachments` 15 MB) akan ditolak platform sebelum
-sampai ke backend kalau di-deploy di Vercel.
+Upload lewat backend memakai `service_role` dan mengembalikan URL publik, jadi pengguna tidak perlu policy tambahan di bucket. Tipe file dan ukuran divalidasi per bucket di `app/services/storage_service.py`. Ekstensi file ditentukan dari `content_type` yang lolos validasi, bukan dari nama file kiriman pengguna.
 
-## Catatan penting / rekomendasi
+Batas body request Vercel sekitar 4,5 MB. Bucket yang batasnya lebih besar dari itu (`verification-docs` 10 MB, `chat-attachments` 15 MB) akan ditolak platform sebelum sampai ke backend kalau dijalankan di Vercel.
 
-1. **Onboarding psikolog**: signup selalu membuat role `USER`. Pengguna mengisi data
-   psikolog, menambah minimal satu jadwal praktik, lalu memanggil
-   `POST /psychologists/me/submit`. Role `PSYCHOLOGIST` baru diberikan otomatis saat
-   admin menetapkan `VERIFIED`.
-2. **Pengajuan event**: user membuat proposal lewat `/event-proposals`, admin review
-   lewat `/admin/event-proposals`. Approve menghasilkan event berstatus `DRAFT`; admin
-   tetap mempublikasikan lewat `PATCH /admin/events/{id}`.
-3. **Role self-escalation**: kolom `profiles.role` dilindungi trigger
-   `protect_profile_role`. User tidak bisa menaikkan role sendiri lewat API.
-4. **Notifikasi otomatis terbatas**: notifikasi in-app dibuat otomatis untuk hasil
-   verifikasi psikolog dan review proposal event. Notifikasi untuk aktivitas forum,
-   chat, atau appointment lain masih manual.
-5. **Bentrok jadwal**: appointment overlap dijaga constraint
-   `psychologist_appointments_no_overlap`; jadwal praktik mingguan dijaga trigger
-   `trg_protect_schedule_overlap`. Keduanya dibalas `409` oleh API.
-6. **Feedback AI check-in mood**: feedback dibuat lewat
-   `POST /wellness/moods/{id}/feedback` (idempotent, hasil disimpan di tabel
-   `mood_feedback`). Frontend memanggilnya tepat setelah check-in berhasil, bukan
-   saat halaman dibuka, supaya panggilan Gemini maksimal satu per check-in. Kalau
-   `GEMINI_API_KEY` kosong, Gemini error, atau keluarannya memuat istilah diagnosis,
-   endpoint membalas template lokal dengan `source: "fallback"`. Mood berat
-   (`Cemas`/`Sedih` intensitas 4 sampai 5 atau catatan mengandung kata krisis)
-   memakai `mode: "care"` dan mengarahkan user ke bantuan manusia.
-7. Semua endpoint sudah diuji langsung ke project Supabase yang kamu konfigurasi
-   (register → login → CRUD di tiap domain → cleanup), termasuk kasus RLS
-   forbidden (403), constraint bentrok jadwal appointment (409), dan validasi input
-   (422).
-8. **Rate limit**: `/auth/register` (5/jam), `/auth/login` (10/5 menit),
-   `/auth/refresh` (60/menit), `/admin/check` (5/menit), seluruh `/admin/*`
-   (120/menit), feedback mood (6/10 menit), upload (30/jam), dan pembuatan tagihan
-   (20/10 menit) dibatasi per IP di `app/core/ratelimit.py`. Hitungan disimpan di
-   memori proses, jadi batasnya berlaku per instance, bukan kuota global: di Vercel
-   serverless beberapa instance bisa melayani permintaan sekaligus. Untuk kuota
-   global, ganti penyimpanan ke Redis atau tabel di database.
-9. **Nama persona komunitas**: wajib samaran, hanya boleh hasil generator
-   `<frasa> #<dua digit>`. Backend menolak nama lain dengan `400` di
-   `POST`/`PATCH /profiles/me/persona` (lihat `app/services/persona_names.py`).
-   Daftar frasa di sana harus sama dengan `PERSONA_WORDS` di
-   `jiwara-fe/src/service/forumService.js`; kalau diubah, ubah keduanya.
+## Alur yang perlu diketahui
+
+1. **Onboarding psikolog.** Signup selalu membuat role `USER`. Pengguna mengisi data praktik, menambah minimal satu jadwal, lalu memanggil `POST /psychologists/me/submit`. Role `PSYCHOLOGIST` baru diberikan otomatis saat admin menetapkan `VERIFIED`. Sebelum itu, psikolog tidak muncul di direktori dan tidak bisa menerima booking.
+2. **Booking sesi.** Slot dicek terhadap jadwal praktik mingguan dan janji temu yang masih aktif. Constraint `psychologist_appointments_no_overlap` menolak dua sesi yang jamnya tumpang tindih untuk psikolog yang sama, dan API membalas `409`.
+3. **Catatan sesi.** Psikolog menulis catatan lewat `PUT /appointments/{id}/session-note`. Tabel `session_notes` punya RLS yang hanya mengizinkan psikolog pemilik janji temu membaca dan menulis. Klien tidak punya policy sama sekali, dan field `catatan_sesi` selalu `null` untuk klien.
+4. **Pengajuan event.** Pengguna membuat proposal lewat `/event-proposals`, admin mereview lewat `/admin/event-proposals`. Approval menghasilkan event `DRAFT`, admin tetap mempublikasikan lewat `PATCH /admin/events/{id}`.
+5. **Pembayaran.** Satu janji temu atau satu pasangan event dan pengguna hanya boleh punya satu tagihan aktif. Ini dijaga unique index parsial. Mode simulasi dipakai untuk demo dan lomba, bukan transaksi nyata.
+6. **Feedback mood.** Feedback dipanggil tepat setelah check-in berhasil, bukan saat halaman dibuka, supaya satu check-in maksimal satu panggilan Gemini. Kalau API key kosong, Gemini error, atau keluaran memuat istilah diagnosis, endpoint membalas template lokal dengan `source: "fallback"`. Mood berat memakai `mode: "care"` dan mengarahkan pengguna ke bantuan manusia.
+7. **Pendaftaran event berbayar.** Peserta baru tercatat setelah pembayaran berstatus `PAID`. Event gratis langsung mendaftarkan peserta.
+
+## Keamanan
+
+- Kolom `profiles.role` dilindungi trigger `protect_profile_role`. Pengguna tidak bisa menaikkan role sendiri lewat API.
+- Nama persona wajib hasil generator `<frasa> #<dua digit>`. Nama lain ditolak `400`, baik saat membuat maupun mengubah persona.
+- Dokumen verifikasi, catatan sesi, mood, dan jurnal hanya bisa dibaca pemiliknya lewat RLS.
+- Upload dibatasi tipe dan ukuran per bucket, dan router berhenti membaca stream begitu ukuran melewati batas.
+- Rate limit per IP: register 5 per jam, login 10 per 5 menit, refresh 60 per menit, admin 120 per menit, feedback mood 6 per 10 menit, upload 30 per jam, pembuatan tagihan 20 per 10 menit.
+- `service_role` hanya dipakai di server. Tidak ada key rahasia yang dikirim ke client.
+
+## Batasan saat ini
+
+- Rate limit disimpan di memori proses, jadi berlaku per instance. Di Vercel dengan beberapa instance, batas efektif lebih longgar dari angka di atas. Kuota global butuh Redis atau tabel di database.
+- Pembayaran masih simulasi. Tidak ada integrasi payment gateway.
+- Notifikasi hanya di dalam aplikasi. Belum ada email atau push notification.
+- Chat memakai Supabase Realtime langsung dari frontend, jadi koneksi realtime bergantung pada konfigurasi project Supabase.
+- Upload file besar tidak bisa lewat Vercel karena batas body request platform.
+
+## Konteks lomba
+
+Deployment produksi berisi data demo: beberapa psikolog terverifikasi dengan jadwal, event mendatang, dan diskusi komunitas, supaya halaman tidak kosong saat dinilai. Akun demo disiapkan terpisah dan tidak ditulis di dokumen ini.
+
+Untuk memeriksa backend secara cepat:
+
+```bash
+curl https://jiwara-be.vercel.app/health
+curl https://jiwara-be.vercel.app/events/public?limit=6
+```
+
+Endpoint lain membutuhkan token login. Alur lengkapnya bisa dicoba lewat aplikasi di `https://www.jiwara.web.id`.
